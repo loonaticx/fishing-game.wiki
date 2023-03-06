@@ -3,8 +3,8 @@ A sqlite database is used to store the progress of registered users interacting 
 
 | User ID     | Discord ID  | Discord Name | FishContext |
 | ----------- | ----------- | ----------- | ----------- |
-| int         | str         | str         | blob       |
-| Register ID (Currently Primary Key?)   | Discord uuid  | Friendly name   | FishContext Python Object|
+| int         | int         | str         | blob       |
+| Register ID (Technically the PK) | Discord uuid (Behaves like a PK)  | Friendly name   | FishContext Python Object|
 
 # FishContext
 [FishContext](https://github.com/loonaticx/fishing-game/blob/master/src/fishbase/FishContext.py) is currently a Python object that holds a lot of attributes, including ones that are relevant to the current session and ones that are stored for the long term.
@@ -79,6 +79,35 @@ To check the user's fish records, we have a ``register_fish_record`` method:
         species_entry[0][1] = max(maxWeight, weight)
 
         self.FISH_DATA[genus][species] = species_entry
+```
+
+## Syncing To Database
+Since the entire FishContext object is currently synced to the database and that it holds data only relevant to the current session, we do not make database sync calls with each action the user makes. Instead, we use a decorator to signify which values call the database for an update:
+```python
+    def _sync_db(func):
+        """
+        Decorator to indicate that the SETTER method should call an update to the active database after setting.
+        Use this for attributes that should always be in sync with the database.
+        static method
+        """
+        def wrapper(cls, id):
+            # execute the root method
+            func(cls, id)
+
+            # post-execution operations:
+            # update database entry by inserting itself
+            if FishInternal.db and hasattr(FishInternal.db, 'updateContext'):
+                FishInternal.db.updateContext(cls.disid, cls)
+
+        return wrapper
+```
+In DatabaseManager module:
+```python
+def updateContext(disid, context):
+    session.execute(
+        update(User).where(User.disid == disid).values(context = context)
+    )
+    session.commit()
 ```
 
 ## Flaws
